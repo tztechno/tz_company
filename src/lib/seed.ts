@@ -27,6 +27,7 @@ export function createSampleCustomers(baseDate = new Date()): Customer[] {
       email: "sato@aozora-tech.example.jp",
       phone: "03-1111-2222",
       address: "東京都渋谷区神南1-1-1",
+      notes: "Webシステム保守契約中",
       createdAt: created,
     },
     {
@@ -36,6 +37,7 @@ export function createSampleCustomers(baseDate = new Date()): Customer[] {
       email: "suzuki@midori-shoji.example.jp",
       phone: "03-2222-3333",
       address: "東京都新宿区西新宿2-2-2",
+      notes: "定例ミーティング毎月第2週",
       createdAt: created,
     },
     {
@@ -45,6 +47,7 @@ export function createSampleCustomers(baseDate = new Date()): Customer[] {
       email: "takahashi@sakura-sol.example.jp",
       phone: "06-3333-4444",
       address: "大阪府大阪市北区梅田3-3-3",
+      notes: "関西エリア主要取引先",
       createdAt: created,
     },
     {
@@ -54,6 +57,7 @@ export function createSampleCustomers(baseDate = new Date()): Customer[] {
       email: "tanaka@yamabiko-mfg.example.jp",
       phone: "052-444-5555",
       address: "愛知県名古屋市中区栄4-4-4",
+      notes: "",
       createdAt: created,
     },
     {
@@ -63,6 +67,7 @@ export function createSampleCustomers(baseDate = new Date()): Customer[] {
       email: "ito@hikari-design.example.jp",
       phone: "092-555-6666",
       address: "福岡県福岡市中央区天神5-5-5",
+      notes: "デザイン案件パートナー",
       createdAt: created,
     },
   ];
