@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { buildSalesCsv, parseSalesCsv, type CsvImportError } from "@/lib/salesCsv";
 import { initializeSampleData, storage } from "@/lib/storage";
 import type { Customer, Sale, SaleStatus } from "@/types/company";
 
@@ -130,6 +131,13 @@ export function SalesManager() {
 
   // Delete confirmation dialog state
   const [deleteTarget, setDeleteTarget] = useState<Sale | null>(null);
+
+  // CSV import state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importFeedback, setImportFeedback] = useState<{
+    importedCount: number;
+    errors: CsvImportError[];
+  } | null>(null);
 
   useEffect(() => {
     loadStoreFromStorage();
@@ -270,6 +278,36 @@ export function SalesManager() {
     setDeleteTarget(null);
   }
 
+  function handleExportCsv() {
+    const csv = buildSalesCsv(monthlySales, customerMap);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `sales_${selectedMonth || "export"}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleImportFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    const text = await file.text();
+    const result = parseSalesCsv(text, customers, todayString());
+    if (result.validSales.length > 0) {
+      const updated = [...result.validSales, ...sales];
+      saveSalesToStore(updated);
+    }
+    setImportFeedback({
+      importedCount: result.validSales.length,
+      errors: result.errors,
+    });
+  }
+
   const editingCustomerMissing =
     editingSale !== null &&
     Boolean(editingSale.customerId) &&
@@ -284,14 +322,75 @@ export function SalesManager() {
             売上の登録・編集・削除と月別集計を行えます
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
-        >
-          新規売上登録
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={handleImportFileChange}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={!loaded}
+            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            CSV書き出し
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={!loaded}
+            className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+          >
+            CSV読み込み
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
+          >
+            新規売上登録
+          </button>
+        </div>
       </div>
+
+      {/* CSV import feedback & errors */}
+      {importFeedback && (
+        <div
+          role="status"
+          className={`rounded-lg border p-4 text-sm space-y-2 ${
+            importFeedback.errors.length > 0
+              ? "border-amber-300 bg-amber-50 text-amber-900"
+              : "border-emerald-300 bg-emerald-50 text-emerald-900"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-medium">
+              {importFeedback.importedCount} 件の売上を取り込みました
+              {importFeedback.errors.length > 0 &&
+                `（エラー ${importFeedback.errors.length} 件は取り込みをスキップしました）`}
+            </div>
+            <button
+              type="button"
+              onClick={() => setImportFeedback(null)}
+              className="rounded border border-current px-2 py-0.5 text-xs hover:opacity-80"
+            >
+              閉じる
+            </button>
+          </div>
+          {importFeedback.errors.length > 0 && (
+            <ul className="list-disc pl-5 space-y-1 text-red-700">
+              {importFeedback.errors.map((err, idx) => (
+                <li key={`${err.line}-${idx}`}>
+                  <span className="font-bold">{err.line}行目:</span> {err.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* Month switcher & Monthly total */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white p-4">
