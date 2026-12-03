@@ -5,6 +5,7 @@ export interface Customer {
   email: string;
   phone: string;
   address: string;
+  notes?: string;
   createdAt: string;
 }
 
