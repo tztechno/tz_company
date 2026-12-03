@@ -5,7 +5,14 @@ import {
   createSampleInvoices,
   createSampleSales,
 } from "@/lib/seed";
-import type { Customer, Employee, Expense, Invoice, Sale } from "@/types/company";
+import type {
+  Customer,
+  Employee,
+  Expense,
+  Invoice,
+  MonthlyBudget,
+  Sale,
+} from "@/types/company";
 
 export const STORAGE_KEYS = {
   INITIALIZED: "tz_company_initialized",
@@ -14,6 +21,7 @@ export const STORAGE_KEYS = {
   EXPENSES: "tz_company_expenses",
   INVOICES: "tz_company_invoices",
   EMPLOYEES: "tz_company_employees",
+  BUDGETS: "tz_company_budgets",
 } as const;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -68,4 +76,7 @@ export const storage = {
 
   getEmployees: (): Employee[] => readJson<Employee[]>(STORAGE_KEYS.EMPLOYEES, []),
   setEmployees: (data: Employee[]) => writeJson(STORAGE_KEYS.EMPLOYEES, data),
+
+  getBudgets: (): MonthlyBudget[] => readJson<MonthlyBudget[]>(STORAGE_KEYS.BUDGETS, []),
+  setBudgets: (data: MonthlyBudget[]) => writeJson(STORAGE_KEYS.BUDGETS, data),
 };

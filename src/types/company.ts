@@ -64,3 +64,9 @@ export interface Employee {
   email: string;
   joinedAt: string; // YYYY-MM-DD
 }
+
+export interface MonthlyBudget {
+  month: string; // YYYY-MM
+  salesBudget: number;
+  expensesBudget: number;
+}
