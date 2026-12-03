@@ -92,14 +92,18 @@ export function createSampleSales(customers: Customer[], baseDate = new Date()):
       const customer = customers[tpl.customerIdx];
       const status: SaleStatus =
         mIdx === 0 ? "paid" : mIdx === 1 ? "billed" : tIdx % 2 === 0 ? "billed" : "unbilled";
+      const saleDate = formatDate(year, monthIndex, tpl.day);
       sales.push({
         id: `sale-${seq++}`,
-        date: formatDate(year, monthIndex, tpl.day),
+        date: saleDate,
         customerId: customer.id,
         customerName: customer.name,
         description: tpl.description,
         amount: tpl.amount + mIdx * 20000,
         status,
+        ...(status !== "unbilled"
+          ? { billedDate: mIdx === 2 ? formatDate(year, monthIndex, 1) : saleDate }
+          : {}),
       });
     });
   });
