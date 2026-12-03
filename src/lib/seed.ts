@@ -110,11 +110,12 @@ export function createSampleSales(customers: Customer[], baseDate = new Date()):
 export function createSampleExpenses(baseDate = new Date()): Expense[] {
   const months = getRecentMonths(baseDate);
   const templates = [
-    { day: 1, category: "地代家賃", description: "オフィス賃料", amount: 240000 },
-    { day: 10, category: "通信費", description: "クラウドサーバー・回線利用料", amount: 65000 },
-    { day: 15, category: "外注費", description: "デザイン・コーディング委託", amount: 180000 },
-    { day: 20, category: "旅費交通費", description: "顧客訪問・出張費", amount: 32000 },
-    { day: 25, category: "消耗品費", description: "事務用品・ソフトウェアライセンス", amount: 48000 },
+    { day: 1, category: "家賃", description: "オフィス賃料", amount: 240000, payer: "会社" },
+    { day: 10, category: "人件費", description: "業務委託・開発サポート", amount: 180000, payer: "会社" },
+    { day: 15, category: "仕入", description: "クラウドサーバー・SaaS利用料", amount: 65000, payer: "中村 花子" },
+    { day: 20, category: "交通費", description: "顧客訪問・出張費", amount: 32000, payer: "小林 誠" },
+    { day: 25, category: "広告", description: "Web広告出稿費", amount: 50000, payer: "山田 太郎" },
+    { day: 28, category: "その他", description: "事務用品・書籍購入", amount: 18000, payer: "山田 太郎" },
   ];
 
   const expenses: Expense[] = [];
@@ -127,6 +128,7 @@ export function createSampleExpenses(baseDate = new Date()): Expense[] {
         category: tpl.category,
         description: tpl.description,
         amount: tpl.amount + (tIdx >= 2 ? mIdx * 5000 : 0),
+        payer: tpl.payer,
       });
     });
   });

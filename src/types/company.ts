@@ -21,12 +21,24 @@ export interface Sale {
   status?: SaleStatus;
 }
 
+export const EXPENSE_CATEGORIES = [
+  "人件費",
+  "家賃",
+  "仕入",
+  "広告",
+  "交通費",
+  "その他",
+] as const;
+
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
 export interface Expense {
   id: string;
   date: string; // YYYY-MM-DD
   category: string;
   description: string;
   amount: number;
+  payer?: string;
 }
 
 export type InvoiceStatus = "draft" | "sent" | "paid" | "overdue";
