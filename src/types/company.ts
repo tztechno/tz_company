@@ -19,6 +19,8 @@ export interface Sale {
   description: string;
   amount: number;
   status?: SaleStatus;
+  billedDate?: string; // YYYY-MM-DD
+  paidDate?: string; // YYYY-MM-DD
 }
 
 export const EXPENSE_CATEGORIES = [

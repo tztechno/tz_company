@@ -226,6 +226,10 @@ export function SalesManager() {
 
     let updated: Sale[];
     if (editingSale) {
+      const nextBilledDate =
+        form.status === "unbilled"
+          ? undefined
+          : editingSale.billedDate ?? todayString();
       updated = sales.map((s) =>
         s.id === editingSale.id
           ? {
@@ -236,6 +240,7 @@ export function SalesManager() {
               description: trimmedDesc,
               amount: Math.round(parsedAmount),
               status: form.status,
+              billedDate: nextBilledDate,
             }
           : s
       );
@@ -248,6 +253,7 @@ export function SalesManager() {
         description: trimmedDesc,
         amount: Math.round(parsedAmount),
         status: form.status,
+        ...(form.status !== "unbilled" ? { billedDate: todayString() } : {}),
       };
       updated = [newSale, ...sales];
       setSelectedMonthOverride(form.date.slice(0, 7));
