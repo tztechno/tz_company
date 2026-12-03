@@ -1,7 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { initializeSampleData, storage } from "@/lib/storage";
+import { CsvToolbar } from "@/components/CsvToolbar";
+import {
+  buildExpensesCsv,
+  downloadCsvFile,
+  parseExpensesCsv,
+} from "@/lib/csvCodec";
+import {
+  getCsvStoreServerSnapshot,
+  getCsvStoreSnapshot,
+  getTodayString,
+  loadCsvStoreOnce,
+  setExpensesData,
+  subscribeCsvStore,
+} from "@/lib/csvStore";
 import {
   EXPENSE_CATEGORIES,
   type Expense,
@@ -9,51 +22,6 @@ import {
 } from "@/types/company";
 
 const EMPTY_EXPENSES: Expense[] = [];
-
-let cachedExpenses: Expense[] = EMPTY_EXPENSES;
-let cachedCurrentMonth = "";
-let hasLoaded = false;
-const storeListeners = new Set<() => void>();
-
-function subscribeStore(listener: () => void) {
-  storeListeners.add(listener);
-  return () => storeListeners.delete(listener);
-}
-
-function notifyStore() {
-  storeListeners.forEach((listener) => listener());
-}
-
-function getCurrentMonthKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  return `${y}-${m}`;
-}
-
-function todayString(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function loadStoreFromStorage() {
-  initializeSampleData();
-  cachedExpenses = storage.getExpenses();
-  if (!cachedCurrentMonth) {
-    cachedCurrentMonth = getCurrentMonthKey();
-  }
-  hasLoaded = true;
-  notifyStore();
-}
-
-function saveExpensesToStore(updated: Expense[]) {
-  storage.setExpenses(updated);
-  cachedExpenses = updated;
-  notifyStore();
-}
 
 function shiftMonth(monthKey: string, delta: number): string {
   const [yStr, mStr] = monthKey.split("-");
@@ -90,20 +58,10 @@ interface ExpenseFormState {
 }
 
 export function ExpensesManager() {
-  const expenses = useSyncExternalStore(
-    subscribeStore,
-    () => cachedExpenses,
-    () => EMPTY_EXPENSES
-  );
-  const loaded = useSyncExternalStore(
-    subscribeStore,
-    () => hasLoaded,
-    () => false
-  );
-  const defaultMonth = useSyncExternalStore(
-    subscribeStore,
-    () => cachedCurrentMonth,
-    () => ""
+  const { expenses, loaded, currentMonth: defaultMonth, today } = useSyncExternalStore(
+    subscribeCsvStore,
+    getCsvStoreSnapshot,
+    getCsvStoreServerSnapshot
   );
 
   const [selectedMonthOverride, setSelectedMonthOverride] = useState<string | null>(null);
@@ -125,7 +83,7 @@ export function ExpensesManager() {
   const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null);
 
   useEffect(() => {
-    loadStoreFromStorage();
+    void loadCsvStoreOnce();
   }, []);
 
   const monthlyExpenses = useMemo(() => {
@@ -158,7 +116,7 @@ export function ExpensesManager() {
   function openCreateModal() {
     setEditingExpense(null);
     const defaultDate =
-      selectedMonth === getCurrentMonthKey() ? todayString() : `${selectedMonth}-01`;
+      selectedMonth === defaultMonth ? today || getTodayString() : `${selectedMonth}-01`;
     setForm({
       date: defaultDate,
       category: "その他",
@@ -236,14 +194,14 @@ export function ExpensesManager() {
       setSelectedMonthOverride(form.date.slice(0, 7));
     }
 
-    saveExpensesToStore(updated);
+    setExpensesData(updated);
     closeFormModal();
   }
 
   function handleConfirmDelete() {
     if (!deleteTarget) return;
     const updated = expenses.filter((item) => item.id !== deleteTarget.id);
-    saveExpensesToStore(updated);
+    setExpensesData(updated);
     setDeleteTarget(null);
   }
 
@@ -264,6 +222,18 @@ export function ExpensesManager() {
           新規経費登録
         </button>
       </div>
+
+      <CsvToolbar
+        disabled={!loaded}
+        onExport={() => downloadCsvFile("expenses.csv", buildExpensesCsv(expenses))}
+        onReplaceText={(text) => {
+          const res = parseExpensesCsv(text);
+          if (res.items.length > 0 || res.errors.length === 0) {
+            setExpensesData(res.items);
+          }
+          return { count: res.items.length, errors: res.errors };
+        }}
+      />
 
       {/* Month switcher & Grand total */}
       <div className="rounded-lg border border-slate-200 bg-white p-4 space-y-4">

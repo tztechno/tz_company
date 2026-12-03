@@ -1,49 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { initializeSampleData, storage } from "@/lib/storage";
+import { CsvToolbar } from "@/components/CsvToolbar";
+import {
+  buildSalesCsv,
+  downloadCsvFile,
+  parseSalesCsv,
+} from "@/lib/csvCodec";
+import {
+  getCsvStoreServerSnapshot,
+  getCsvStoreSnapshot,
+  getTodayString,
+  loadCsvStoreOnce,
+  setSalesData,
+  subscribeCsvStore,
+} from "@/lib/csvStore";
 import type { Customer, Sale, SaleStatus } from "@/types/company";
-
-const EMPTY_SALES: Sale[] = [];
-const EMPTY_CUSTOMERS: Customer[] = [];
-
-let cachedSales: Sale[] = EMPTY_SALES;
-let cachedCustomers: Customer[] = EMPTY_CUSTOMERS;
-let cachedToday = "";
-let hasLoaded = false;
-const storeListeners = new Set<() => void>();
-
-function subscribeStore(listener: () => void) {
-  storeListeners.add(listener);
-  return () => storeListeners.delete(listener);
-}
-
-function notifyStore() {
-  storeListeners.forEach((listener) => listener());
-}
-
-function todayString(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function loadStoreFromStorage() {
-  initializeSampleData();
-  cachedSales = storage.getSales();
-  cachedCustomers = storage.getCustomers();
-  cachedToday = todayString();
-  hasLoaded = true;
-  notifyStore();
-}
-
-function saveSalesToStore(updated: Sale[]) {
-  storage.setSales(updated);
-  cachedSales = updated;
-  notifyStore();
-}
 
 const STATUS_LABELS: Record<SaleStatus, string> = {
   unbilled: "請求前",
@@ -87,31 +59,16 @@ function formatCurrency(amount: number): string {
 type FilterMode = "all" | "unbilled" | "billed" | "overdue" | "paid";
 
 export function InvoicesManager() {
-  const sales = useSyncExternalStore(
-    subscribeStore,
-    () => cachedSales,
-    () => EMPTY_SALES
-  );
-  const customers = useSyncExternalStore(
-    subscribeStore,
-    () => cachedCustomers,
-    () => EMPTY_CUSTOMERS
-  );
-  const today = useSyncExternalStore(
-    subscribeStore,
-    () => cachedToday,
-    () => ""
-  );
-  const loaded = useSyncExternalStore(
-    subscribeStore,
-    () => hasLoaded,
-    () => false
+  const { sales, customers, today, loaded } = useSyncExternalStore(
+    subscribeCsvStore,
+    getCsvStoreSnapshot,
+    getCsvStoreServerSnapshot
   );
 
   const [filter, setFilter] = useState<FilterMode>("all");
 
   useEffect(() => {
-    loadStoreFromStorage();
+    void loadCsvStoreOnce();
   }, []);
 
   const customerMap = useMemo(() => {
@@ -158,7 +115,7 @@ export function InvoicesManager() {
   }
 
   function handleMarkBilled(saleId: string) {
-    const currentToday = today || todayString();
+    const currentToday = today || getTodayString();
     const updated = sales.map((s) =>
       s.id === saleId
         ? {
@@ -168,11 +125,11 @@ export function InvoicesManager() {
           }
         : s
     );
-    saveSalesToStore(updated);
+    setSalesData(updated);
   }
 
   function handleMarkPaid(saleId: string) {
-    const currentToday = today || todayString();
+    const currentToday = today || getTodayString();
     const updated = sales.map((s) =>
       s.id === saleId
         ? {
@@ -183,7 +140,7 @@ export function InvoicesManager() {
           }
         : s
     );
-    saveSalesToStore(updated);
+    setSalesData(updated);
   }
 
   return (
@@ -194,6 +151,20 @@ export function InvoicesManager() {
           売上データをもとに請求ステータス（請求前 → 請求済 → 入金済）を管理します
         </p>
       </div>
+
+      <CsvToolbar
+        disabled={!loaded}
+        exportLabel="売上・請求CSV書き出し"
+        replaceLabel="売上・請求CSV差し替え"
+        onExport={() => downloadCsvFile("sales.csv", buildSalesCsv(sales, customerMap, true))}
+        onReplaceText={(text) => {
+          const res = parseSalesCsv(text, customers, today || getTodayString());
+          if (res.items.length > 0 || res.errors.length === 0) {
+            setSalesData(res.items);
+          }
+          return { count: res.items.length, errors: res.errors };
+        }}
+      />
 
       {/* Overdue alert */}
       {loaded && summary.overdueCount > 0 && (

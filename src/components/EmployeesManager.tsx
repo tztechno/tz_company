@@ -1,44 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { initializeSampleData, storage } from "@/lib/storage";
+import { CsvToolbar } from "@/components/CsvToolbar";
+import {
+  buildEmployeesCsv,
+  downloadCsvFile,
+  parseEmployeesCsv,
+} from "@/lib/csvCodec";
+import {
+  getCsvStoreServerSnapshot,
+  getCsvStoreSnapshot,
+  getTodayString,
+  loadCsvStoreOnce,
+  setEmployeesData,
+  subscribeCsvStore,
+} from "@/lib/csvStore";
 import type { Employee } from "@/types/company";
-
-const EMPTY_EMPLOYEES: Employee[] = [];
-
-let cachedEmployees: Employee[] = EMPTY_EMPLOYEES;
-let hasLoaded = false;
-const storeListeners = new Set<() => void>();
-
-function subscribeStore(listener: () => void) {
-  storeListeners.add(listener);
-  return () => storeListeners.delete(listener);
-}
-
-function notifyStore() {
-  storeListeners.forEach((listener) => listener());
-}
-
-function loadStoreFromStorage() {
-  initializeSampleData();
-  cachedEmployees = storage.getEmployees();
-  hasLoaded = true;
-  notifyStore();
-}
-
-function saveEmployeesToStore(updated: Employee[]) {
-  storage.setEmployees(updated);
-  cachedEmployees = updated;
-  notifyStore();
-}
-
-function todayString(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 interface EmployeeFormState {
   name: string;
@@ -57,15 +34,10 @@ const EMPTY_FORM: EmployeeFormState = {
 };
 
 export function EmployeesManager() {
-  const employees = useSyncExternalStore(
-    subscribeStore,
-    () => cachedEmployees,
-    () => EMPTY_EMPLOYEES
-  );
-  const loaded = useSyncExternalStore(
-    subscribeStore,
-    () => hasLoaded,
-    () => false
+  const { employees, loaded, today } = useSyncExternalStore(
+    subscribeCsvStore,
+    getCsvStoreSnapshot,
+    getCsvStoreServerSnapshot
   );
 
   const [selectedDepartment, setSelectedDepartment] = useState<string>("all");
@@ -80,7 +52,7 @@ export function EmployeesManager() {
   const [deleteTarget, setDeleteTarget] = useState<Employee | null>(null);
 
   useEffect(() => {
-    loadStoreFromStorage();
+    void loadCsvStoreOnce();
   }, []);
 
   const departments = useMemo(() => {
@@ -108,7 +80,7 @@ export function EmployeesManager() {
       name: "",
       department: effectiveDepartment === "all" ? "" : effectiveDepartment,
       role: "",
-      joinedAt: todayString(),
+      joinedAt: today || getTodayString(),
       email: "",
     });
     setFormError(null);
@@ -167,20 +139,20 @@ export function EmployeesManager() {
         name: trimmedName,
         department: trimmedDept,
         role: form.role.trim(),
-        joinedAt: form.joinedAt || todayString(),
+        joinedAt: form.joinedAt || today || getTodayString(),
         email: form.email.trim(),
       };
       updated = [newEmployee, ...employees];
     }
 
-    saveEmployeesToStore(updated);
+    setEmployeesData(updated);
     closeFormModal();
   }
 
   function handleConfirmDelete() {
     if (!deleteTarget) return;
     const updated = employees.filter((emp) => emp.id !== deleteTarget.id);
-    saveEmployeesToStore(updated);
+    setEmployeesData(updated);
     setDeleteTarget(null);
   }
 
@@ -201,6 +173,18 @@ export function EmployeesManager() {
           新規社員登録
         </button>
       </div>
+
+      <CsvToolbar
+        disabled={!loaded}
+        onExport={() => downloadCsvFile("employees.csv", buildEmployeesCsv(employees))}
+        onReplaceText={(text) => {
+          const res = parseEmployeesCsv(text);
+          if (res.items.length > 0 || res.errors.length === 0) {
+            setEmployeesData(res.items);
+          }
+          return { count: res.items.length, errors: res.errors };
+        }}
+      />
 
       {/* Headcount & Department filter */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 bg-white p-4">

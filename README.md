@@ -17,6 +17,16 @@ npm run dev
 npm run build
 ```
 
-## データ保存について
+## データ管理について（CSV ファイルベース）
 
-データはブラウザの `localStorage` に保存されます。初回起動時に架空の会社（顧客5件、売上・経費は直近3か月分など）のサンプルデータが自動で投入されます。
+本アプリは `localStorage` やサーバー DB を使わず、`public/data/` 配下の CSV ファイルをデータソースとして動作します。
+
+- `public/data/customers.csv`: 顧客データ
+- `public/data/sales.csv`: 売上・請求ステータスデータ
+- `public/data/expenses.csv`: 経費データ
+- `public/data/employees.csv`: 社員名簿データ
+- `public/data/budgets.csv`: 月別予算データ
+
+### データの更新方法
+- 各画面の **「CSV書き出し」** で現在のデータを CSV として保存できます。
+- 編集した CSV を **「CSV差し替え」** からアップロードするか、`public/data/*.csv` ファイルを入れ替えることでデータを更新できます。

@@ -1,39 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { initializeSampleData, storage } from "@/lib/storage";
-import type { Customer, Sale } from "@/types/company";
-
-const EMPTY_CUSTOMERS: Customer[] = [];
-const EMPTY_SALES: Sale[] = [];
-
-let cachedCustomers: Customer[] = EMPTY_CUSTOMERS;
-let cachedSales: Sale[] = EMPTY_SALES;
-let hasLoaded = false;
-const storeListeners = new Set<() => void>();
-
-function subscribeStore(listener: () => void) {
-  storeListeners.add(listener);
-  return () => storeListeners.delete(listener);
-}
-
-function notifyStore() {
-  storeListeners.forEach((listener) => listener());
-}
-
-function loadStoreFromStorage() {
-  initializeSampleData();
-  cachedCustomers = storage.getCustomers();
-  cachedSales = storage.getSales();
-  hasLoaded = true;
-  notifyStore();
-}
-
-function saveCustomersToStore(updated: Customer[]) {
-  storage.setCustomers(updated);
-  cachedCustomers = updated;
-  notifyStore();
-}
+import { CsvToolbar } from "@/components/CsvToolbar";
+import {
+  buildCustomersCsv,
+  downloadCsvFile,
+  parseCustomersCsv,
+} from "@/lib/csvCodec";
+import {
+  getCsvStoreServerSnapshot,
+  getCsvStoreSnapshot,
+  getTodayString,
+  loadCsvStoreOnce,
+  setCustomersData,
+  subscribeCsvStore,
+} from "@/lib/csvStore";
+import type { Customer } from "@/types/company";
 
 interface CustomerFormState {
   name: string;
@@ -53,29 +35,11 @@ const EMPTY_FORM: CustomerFormState = {
   notes: "",
 };
 
-function todayString(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 export function CustomersManager() {
-  const customers = useSyncExternalStore(
-    subscribeStore,
-    () => cachedCustomers,
-    () => EMPTY_CUSTOMERS
-  );
-  const sales = useSyncExternalStore(
-    subscribeStore,
-    () => cachedSales,
-    () => EMPTY_SALES
-  );
-  const loaded = useSyncExternalStore(
-    subscribeStore,
-    () => hasLoaded,
-    () => false
+  const { customers, sales, loaded, today } = useSyncExternalStore(
+    subscribeCsvStore,
+    getCsvStoreSnapshot,
+    getCsvStoreServerSnapshot
   );
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -89,7 +53,7 @@ export function CustomersManager() {
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
 
   useEffect(() => {
-    loadStoreFromStorage();
+    void loadCsvStoreOnce();
   }, []);
 
   const filteredCustomers = useMemo(() => {
@@ -166,19 +130,19 @@ export function CustomersManager() {
         phone: form.phone.trim(),
         address: form.address.trim(),
         notes: form.notes.trim(),
-        createdAt: todayString(),
+        createdAt: today || getTodayString(),
       };
       updated = [newCustomer, ...customers];
     }
 
-    saveCustomersToStore(updated);
+    setCustomersData(updated);
     closeFormModal();
   }
 
   function handleConfirmDelete() {
     if (!deleteTarget || linkedSalesCount > 0) return;
     const updated = customers.filter((c) => c.id !== deleteTarget.id);
-    saveCustomersToStore(updated);
+    setCustomersData(updated);
     setDeleteTarget(null);
   }
 
@@ -191,14 +155,28 @@ export function CustomersManager() {
             顧客情報の登録・編集・削除・検索を行えます
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
-        >
-          新規顧客登録
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
+          >
+            新規顧客登録
+          </button>
+        </div>
       </div>
+
+      <CsvToolbar
+        disabled={!loaded}
+        onExport={() => downloadCsvFile("customers.csv", buildCustomersCsv(customers))}
+        onReplaceText={(text) => {
+          const res = parseCustomersCsv(text, today || getTodayString());
+          if (res.items.length > 0 || res.errors.length === 0) {
+            setCustomersData(res.items);
+          }
+          return { count: res.items.length, errors: res.errors };
+        }}
+      />
 
       {/* Search bar */}
       <div className="flex flex-wrap items-center gap-3">

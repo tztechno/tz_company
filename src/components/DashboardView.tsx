@@ -2,59 +2,20 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { initializeSampleData, storage } from "@/lib/storage";
-import type { Expense, MonthlyBudget, Sale } from "@/types/company";
-
-const EMPTY_SALES: Sale[] = [];
-const EMPTY_EXPENSES: Expense[] = [];
-const EMPTY_BUDGETS: MonthlyBudget[] = [];
-const EMPTY_MONTHS: string[] = [];
-
-let cachedSales: Sale[] = EMPTY_SALES;
-let cachedExpenses: Expense[] = EMPTY_EXPENSES;
-let cachedBudgets: MonthlyBudget[] = EMPTY_BUDGETS;
-let cachedRecentMonths: string[] = EMPTY_MONTHS;
-let hasLoaded = false;
-const storeListeners = new Set<() => void>();
-
-function subscribeStore(listener: () => void) {
-  storeListeners.add(listener);
-  return () => storeListeners.delete(listener);
-}
-
-function notifyStore() {
-  storeListeners.forEach((listener) => listener());
-}
-
-function buildRecentMonths(count: number): string[] {
-  const now = new Date();
-  const months: string[] = [];
-  for (let offset = count - 1; offset >= 0; offset--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    months.push(`${y}-${m}`);
-  }
-  return months;
-}
-
-function loadStoreFromStorage() {
-  initializeSampleData();
-  cachedSales = storage.getSales();
-  cachedExpenses = storage.getExpenses();
-  cachedBudgets = storage.getBudgets();
-  if (cachedRecentMonths.length === 0) {
-    cachedRecentMonths = buildRecentMonths(6);
-  }
-  hasLoaded = true;
-  notifyStore();
-}
-
-function saveBudgetsToStore(updated: MonthlyBudget[]) {
-  storage.setBudgets(updated);
-  cachedBudgets = updated;
-  notifyStore();
-}
+import { CsvToolbar } from "@/components/CsvToolbar";
+import {
+  buildBudgetsCsv,
+  downloadCsvFile,
+  parseBudgetsCsv,
+} from "@/lib/csvCodec";
+import {
+  getCsvStoreServerSnapshot,
+  getCsvStoreSnapshot,
+  loadCsvStoreOnce,
+  setBudgetsData,
+  subscribeCsvStore,
+} from "@/lib/csvStore";
+import type { MonthlyBudget } from "@/types/company";
 
 function formatCurrency(amount: number): string {
   const prefix = amount < 0 ? "-¥" : "¥";
@@ -91,30 +52,10 @@ interface MonthlyPoint {
 }
 
 export function DashboardView() {
-  const sales = useSyncExternalStore(
-    subscribeStore,
-    () => cachedSales,
-    () => EMPTY_SALES
-  );
-  const expenses = useSyncExternalStore(
-    subscribeStore,
-    () => cachedExpenses,
-    () => EMPTY_EXPENSES
-  );
-  const budgets = useSyncExternalStore(
-    subscribeStore,
-    () => cachedBudgets,
-    () => EMPTY_BUDGETS
-  );
-  const recentMonths = useSyncExternalStore(
-    subscribeStore,
-    () => cachedRecentMonths,
-    () => EMPTY_MONTHS
-  );
-  const loaded = useSyncExternalStore(
-    subscribeStore,
-    () => hasLoaded,
-    () => false
+  const { sales, expenses, budgets, recentMonths, loaded } = useSyncExternalStore(
+    subscribeCsvStore,
+    getCsvStoreSnapshot,
+    getCsvStoreServerSnapshot
   );
 
   // Budget modal state
@@ -125,7 +66,7 @@ export function DashboardView() {
   const [budgetError, setBudgetError] = useState<string | null>(null);
 
   useEffect(() => {
-    loadStoreFromStorage();
+    void loadCsvStoreOnce();
   }, []);
 
   const currentMonthKey = recentMonths[recentMonths.length - 1] ?? "";
@@ -187,7 +128,7 @@ export function DashboardView() {
       ? budgets.map((b) => (b.month === budgetMonth ? nextEntry : b))
       : [...budgets, nextEntry];
 
-    saveBudgetsToStore(updated);
+    setBudgetsData(updated);
     setIsBudgetModalOpen(false);
   }
 
@@ -367,6 +308,20 @@ export function DashboardView() {
             月別予算を設定・編集
           </button>
         </div>
+
+        <CsvToolbar
+          disabled={!loaded}
+          exportLabel="予算CSV書き出し"
+          replaceLabel="予算CSV差し替え"
+          onExport={() => downloadCsvFile("budgets.csv", buildBudgetsCsv(budgets))}
+          onReplaceText={(text) => {
+            const res = parseBudgetsCsv(text);
+            if (res.items.length > 0 || res.errors.length === 0) {
+              setBudgetsData(res.items);
+            }
+            return { count: res.items.length, errors: res.errors };
+          }}
+        />
 
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-sm">
