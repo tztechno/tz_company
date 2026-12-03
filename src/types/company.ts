@@ -9,6 +9,8 @@ export interface Customer {
   createdAt: string;
 }
 
+export type SaleStatus = "unbilled" | "billed" | "paid";
+
 export interface Sale {
   id: string;
   date: string; // YYYY-MM-DD
@@ -16,6 +18,7 @@ export interface Sale {
   customerName: string;
   description: string;
   amount: number;
+  status?: SaleStatus;
 }
 
 export interface Expense {

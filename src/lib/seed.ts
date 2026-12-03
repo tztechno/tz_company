@@ -1,4 +1,4 @@
-import type { Customer, Employee, Expense, Invoice, Sale } from "@/types/company";
+import type { Customer, Employee, Expense, Invoice, Sale, SaleStatus } from "@/types/company";
 
 function formatDate(year: number, monthIndex: number, day: number): string {
   const d = new Date(year, monthIndex, day);
@@ -90,6 +90,8 @@ export function createSampleSales(customers: Customer[], baseDate = new Date()):
       // Vary amounts slightly by month so 3-month data looks realistic
       if ((mIdx + tIdx) % 4 === 3) return;
       const customer = customers[tpl.customerIdx];
+      const status: SaleStatus =
+        mIdx === 0 ? "paid" : mIdx === 1 ? "billed" : tIdx % 2 === 0 ? "billed" : "unbilled";
       sales.push({
         id: `sale-${seq++}`,
         date: formatDate(year, monthIndex, tpl.day),
@@ -97,6 +99,7 @@ export function createSampleSales(customers: Customer[], baseDate = new Date()):
         customerName: customer.name,
         description: tpl.description,
         amount: tpl.amount + mIdx * 20000,
+        status,
       });
     });
   });
