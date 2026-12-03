@@ -1,16 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { initializeSampleData, storage } from "@/lib/storage";
-import type { Expense, Sale } from "@/types/company";
+import type { Expense, MonthlyBudget, Sale } from "@/types/company";
 
 const EMPTY_SALES: Sale[] = [];
 const EMPTY_EXPENSES: Expense[] = [];
+const EMPTY_BUDGETS: MonthlyBudget[] = [];
 const EMPTY_MONTHS: string[] = [];
 
 let cachedSales: Sale[] = EMPTY_SALES;
 let cachedExpenses: Expense[] = EMPTY_EXPENSES;
+let cachedBudgets: MonthlyBudget[] = EMPTY_BUDGETS;
 let cachedRecentMonths: string[] = EMPTY_MONTHS;
 let hasLoaded = false;
 const storeListeners = new Set<() => void>();
@@ -40,6 +42,7 @@ function loadStoreFromStorage() {
   initializeSampleData();
   cachedSales = storage.getSales();
   cachedExpenses = storage.getExpenses();
+  cachedBudgets = storage.getBudgets();
   if (cachedRecentMonths.length === 0) {
     cachedRecentMonths = buildRecentMonths(6);
   }
@@ -47,9 +50,26 @@ function loadStoreFromStorage() {
   notifyStore();
 }
 
+function saveBudgetsToStore(updated: MonthlyBudget[]) {
+  storage.setBudgets(updated);
+  cachedBudgets = updated;
+  notifyStore();
+}
+
 function formatCurrency(amount: number): string {
   const prefix = amount < 0 ? "-¥" : "¥";
   return `${prefix}${Math.abs(amount).toLocaleString("ja-JP")}`;
+}
+
+function formatSignedCurrency(amount: number): string {
+  if (amount > 0) return `+¥${amount.toLocaleString("ja-JP")}`;
+  if (amount < 0) return `-¥${Math.abs(amount).toLocaleString("ja-JP")}`;
+  return "¥0";
+}
+
+function formatAchievementRate(actual: number, budget: number): string {
+  if (budget <= 0) return "-";
+  return `${((actual / budget) * 100).toFixed(1)}%`;
 }
 
 function formatMonthShort(monthKey: string): string {
@@ -81,6 +101,11 @@ export function DashboardView() {
     () => cachedExpenses,
     () => EMPTY_EXPENSES
   );
+  const budgets = useSyncExternalStore(
+    subscribeStore,
+    () => cachedBudgets,
+    () => EMPTY_BUDGETS
+  );
   const recentMonths = useSyncExternalStore(
     subscribeStore,
     () => cachedRecentMonths,
@@ -92,11 +117,79 @@ export function DashboardView() {
     () => false
   );
 
+  // Budget modal state
+  const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
+  const [budgetMonth, setBudgetMonth] = useState("");
+  const [salesBudgetInput, setSalesBudgetInput] = useState("");
+  const [expensesBudgetInput, setExpensesBudgetInput] = useState("");
+  const [budgetError, setBudgetError] = useState<string | null>(null);
+
   useEffect(() => {
     loadStoreFromStorage();
   }, []);
 
   const currentMonthKey = recentMonths[recentMonths.length - 1] ?? "";
+
+  const currentBudget = useMemo(() => {
+    if (!currentMonthKey) return undefined;
+    return budgets.find((b) => b.month === currentMonthKey);
+  }, [budgets, currentMonthKey]);
+
+  function openBudgetModal(targetMonth = currentMonthKey) {
+    const existing = budgets.find((b) => b.month === targetMonth);
+    setBudgetMonth(targetMonth);
+    setSalesBudgetInput(existing ? String(existing.salesBudget) : "");
+    setExpensesBudgetInput(existing ? String(existing.expensesBudget) : "");
+    setBudgetError(null);
+    setIsBudgetModalOpen(true);
+  }
+
+  function handleBudgetMonthChange(nextMonth: string) {
+    setBudgetMonth(nextMonth);
+    const existing = budgets.find((b) => b.month === nextMonth);
+    setSalesBudgetInput(existing ? String(existing.salesBudget) : "");
+    setExpensesBudgetInput(existing ? String(existing.expensesBudget) : "");
+    setBudgetError(null);
+  }
+
+  function handleSaveBudget(e: React.FormEvent) {
+    e.preventDefault();
+    if (!budgetMonth) {
+      setBudgetError("対象月を選択してください");
+      return;
+    }
+    const parsedSales = Number(salesBudgetInput);
+    const parsedExpenses = Number(expensesBudgetInput);
+    if (
+      !salesBudgetInput.trim() ||
+      !Number.isFinite(parsedSales) ||
+      parsedSales < 0
+    ) {
+      setBudgetError("売上予算は0以上の数値で入力してください");
+      return;
+    }
+    if (
+      !expensesBudgetInput.trim() ||
+      !Number.isFinite(parsedExpenses) ||
+      parsedExpenses < 0
+    ) {
+      setBudgetError("経費予算は0以上の数値で入力してください");
+      return;
+    }
+
+    const nextEntry: MonthlyBudget = {
+      month: budgetMonth,
+      salesBudget: Math.round(parsedSales),
+      expensesBudget: Math.round(parsedExpenses),
+    };
+    const exists = budgets.some((b) => b.month === budgetMonth);
+    const updated = exists
+      ? budgets.map((b) => (b.month === budgetMonth ? nextEntry : b))
+      : [...budgets, nextEntry];
+
+    saveBudgetsToStore(updated);
+    setIsBudgetModalOpen(false);
+  }
 
   const currentMonthSummary = useMemo(() => {
     if (!currentMonthKey) {
@@ -249,6 +342,126 @@ export function DashboardView() {
           >
             {loaded ? formatCurrency(currentMonthSummary.profit) : "---"}
           </div>
+        </div>
+      </div>
+
+      {/* Current month Budget vs Actual */}
+      <div className="rounded-lg border border-slate-200 bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              {currentMonthKey
+                ? `${formatMonthLong(currentMonthKey)}の予実管理`
+                : "今月の予実管理"}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              月ごとの売上予算・経費予算と実績・差異・達成率を確認できます
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={!loaded}
+            onClick={() => openBudgetModal(currentMonthKey)}
+            className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            月別予算を設定・編集
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-4 py-2.5 text-left font-medium text-slate-600">項目</th>
+                <th className="px-4 py-2.5 text-right font-medium text-slate-600">予算</th>
+                <th className="px-4 py-2.5 text-right font-medium text-slate-600">実績</th>
+                <th className="px-4 py-2.5 text-right font-medium text-slate-600">差異（実績−予算）</th>
+                <th className="px-4 py-2.5 text-right font-medium text-slate-600">達成率</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              <tr>
+                <td className="px-4 py-3 font-medium text-slate-900">売上</td>
+                <td className="px-4 py-3 text-right text-slate-700">
+                  {!loaded
+                    ? "---"
+                    : currentBudget
+                    ? formatCurrency(currentBudget.salesBudget)
+                    : "未設定"}
+                </td>
+                <td className="px-4 py-3 text-right font-medium text-slate-900">
+                  {loaded ? formatCurrency(currentMonthSummary.salesTotal) : "---"}
+                </td>
+                <td
+                  className={`px-4 py-3 text-right font-medium ${
+                    !loaded || !currentBudget
+                      ? "text-slate-500"
+                      : currentMonthSummary.salesTotal - currentBudget.salesBudget >= 0
+                      ? "text-emerald-600"
+                      : "text-red-600"
+                  }`}
+                >
+                  {!loaded
+                    ? "---"
+                    : currentBudget
+                    ? formatSignedCurrency(
+                        currentMonthSummary.salesTotal - currentBudget.salesBudget
+                      )
+                    : "未設定"}
+                </td>
+                <td className="px-4 py-3 text-right font-medium text-slate-900">
+                  {!loaded
+                    ? "---"
+                    : currentBudget
+                    ? formatAchievementRate(
+                        currentMonthSummary.salesTotal,
+                        currentBudget.salesBudget
+                      )
+                    : "未設定"}
+                </td>
+              </tr>
+              <tr>
+                <td className="px-4 py-3 font-medium text-slate-900">経費</td>
+                <td className="px-4 py-3 text-right text-slate-700">
+                  {!loaded
+                    ? "---"
+                    : currentBudget
+                    ? formatCurrency(currentBudget.expensesBudget)
+                    : "未設定"}
+                </td>
+                <td className="px-4 py-3 text-right font-medium text-slate-900">
+                  {loaded ? formatCurrency(currentMonthSummary.expensesTotal) : "---"}
+                </td>
+                <td
+                  className={`px-4 py-3 text-right font-medium ${
+                    !loaded || !currentBudget
+                      ? "text-slate-500"
+                      : currentMonthSummary.expensesTotal - currentBudget.expensesBudget <= 0
+                      ? "text-emerald-600"
+                      : "text-red-600"
+                  }`}
+                >
+                  {!loaded
+                    ? "---"
+                    : currentBudget
+                    ? formatSignedCurrency(
+                        currentMonthSummary.expensesTotal - currentBudget.expensesBudget
+                      )
+                    : "未設定"}
+                </td>
+                <td className="px-4 py-3 text-right font-medium text-slate-900">
+                  {!loaded
+                    ? "---"
+                    : currentBudget
+                    ? formatAchievementRate(
+                        currentMonthSummary.expensesTotal,
+                        currentBudget.expensesBudget
+                      )
+                    : "未設定"}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -427,6 +640,97 @@ export function DashboardView() {
           </div>
         )}
       </div>
+
+      {/* Monthly Budget Modal */}
+      {isBudgetModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="budget-modal-title"
+        >
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 id="budget-modal-title" className="text-lg font-bold text-slate-900">
+              月別予算の設定・編集
+            </h2>
+
+            <form onSubmit={handleSaveBudget} className="mt-4 space-y-4" noValidate>
+              {budgetError && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                >
+                  {budgetError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700">
+                  対象月 <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="month"
+                  value={budgetMonth}
+                  onChange={(e) => handleBudgetMonthChange(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700">
+                  売上予算（税込） <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={salesBudgetInput}
+                  onChange={(e) => {
+                    setSalesBudgetInput(e.target.value);
+                    if (budgetError) setBudgetError(null);
+                  }}
+                  placeholder="例: 2000000"
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700">
+                  経費予算 <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={expensesBudgetInput}
+                  onChange={(e) => {
+                    setExpensesBudgetInput(e.target.value);
+                    if (budgetError) setBudgetError(null);
+                  }}
+                  placeholder="例: 700000"
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBudgetModalOpen(false)}
+                  className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+                >
+                  保存
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
