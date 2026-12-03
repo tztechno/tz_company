@@ -1,44 +1,24 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { buildSalesCsv, parseSalesCsv, type CsvImportError } from "@/lib/salesCsv";
-import { initializeSampleData, storage } from "@/lib/storage";
+import { CsvToolbar } from "@/components/CsvToolbar";
+import {
+  buildSalesCsv,
+  downloadCsvFile,
+  parseSalesCsv,
+  type CsvImportError,
+} from "@/lib/csvCodec";
+import {
+  getCsvStoreServerSnapshot,
+  getCsvStoreSnapshot,
+  getTodayString,
+  loadCsvStoreOnce,
+  setSalesData,
+  subscribeCsvStore,
+} from "@/lib/csvStore";
 import type { Customer, Sale, SaleStatus } from "@/types/company";
 
 const EMPTY_SALES: Sale[] = [];
-const EMPTY_CUSTOMERS: Customer[] = [];
-
-let cachedSales: Sale[] = EMPTY_SALES;
-let cachedCustomers: Customer[] = EMPTY_CUSTOMERS;
-let cachedCurrentMonth = "";
-let hasLoaded = false;
-const storeListeners = new Set<() => void>();
-
-function subscribeStore(listener: () => void) {
-  storeListeners.add(listener);
-  return () => storeListeners.delete(listener);
-}
-
-function notifyStore() {
-  storeListeners.forEach((listener) => listener());
-}
-
-function loadStoreFromStorage() {
-  initializeSampleData();
-  cachedSales = storage.getSales();
-  cachedCustomers = storage.getCustomers();
-  if (!cachedCurrentMonth) {
-    cachedCurrentMonth = getCurrentMonthKey();
-  }
-  hasLoaded = true;
-  notifyStore();
-}
-
-function saveSalesToStore(updated: Sale[]) {
-  storage.setSales(updated);
-  cachedSales = updated;
-  notifyStore();
-}
 
 const STATUS_LABELS: Record<SaleStatus, string> = {
   unbilled: "請求前",
@@ -60,21 +40,6 @@ interface SaleFormState {
   status: SaleStatus;
 }
 
-function getCurrentMonthKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  return `${y}-${m}`;
-}
-
-function todayString(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 function shiftMonth(monthKey: string, delta: number): string {
   const [yStr, mStr] = monthKey.split("-");
   const d = new Date(Number(yStr), Number(mStr) - 1 + delta, 1);
@@ -93,25 +58,16 @@ function formatCurrency(amount: number): string {
 }
 
 export function SalesManager() {
-  const sales = useSyncExternalStore(
-    subscribeStore,
-    () => cachedSales,
-    () => EMPTY_SALES
-  );
-  const customers = useSyncExternalStore(
-    subscribeStore,
-    () => cachedCustomers,
-    () => EMPTY_CUSTOMERS
-  );
-  const loaded = useSyncExternalStore(
-    subscribeStore,
-    () => hasLoaded,
-    () => false
-  );
-  const defaultMonth = useSyncExternalStore(
-    subscribeStore,
-    () => cachedCurrentMonth,
-    () => ""
+  const {
+    sales,
+    customers,
+    loaded,
+    currentMonth: defaultMonth,
+    today,
+  } = useSyncExternalStore(
+    subscribeCsvStore,
+    getCsvStoreSnapshot,
+    getCsvStoreServerSnapshot
   );
 
   const [selectedMonthOverride, setSelectedMonthOverride] = useState<string | null>(null);
@@ -140,7 +96,7 @@ export function SalesManager() {
   } | null>(null);
 
   useEffect(() => {
-    loadStoreFromStorage();
+    void loadCsvStoreOnce();
   }, []);
 
   const customerMap = useMemo(() => {
@@ -173,9 +129,8 @@ export function SalesManager() {
 
   function openCreateModal() {
     setEditingSale(null);
-    const defaultDate = selectedMonth === getCurrentMonthKey()
-      ? todayString()
-      : `${selectedMonth}-01`;
+    const defaultDate =
+      selectedMonth === defaultMonth ? today || getTodayString() : `${selectedMonth}-01`;
     setForm({
       date: defaultDate,
       customerId: customers[0]?.id ?? "",
@@ -237,7 +192,7 @@ export function SalesManager() {
       const nextBilledDate =
         form.status === "unbilled"
           ? undefined
-          : editingSale.billedDate ?? todayString();
+          : editingSale.billedDate ?? (today || getTodayString());
       updated = sales.map((s) =>
         s.id === editingSale.id
           ? {
@@ -261,34 +216,28 @@ export function SalesManager() {
         description: trimmedDesc,
         amount: Math.round(parsedAmount),
         status: form.status,
-        ...(form.status !== "unbilled" ? { billedDate: todayString() } : {}),
+        ...(form.status !== "unbilled" ? { billedDate: today || getTodayString() } : {}),
       };
       updated = [newSale, ...sales];
       setSelectedMonthOverride(form.date.slice(0, 7));
     }
 
-    saveSalesToStore(updated);
+    setSalesData(updated);
     closeFormModal();
   }
 
   function handleConfirmDelete() {
     if (!deleteTarget) return;
     const updated = sales.filter((s) => s.id !== deleteTarget.id);
-    saveSalesToStore(updated);
+    setSalesData(updated);
     setDeleteTarget(null);
   }
 
-  function handleExportCsv() {
-    const csv = buildSalesCsv(monthlySales, customerMap);
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `sales_${selectedMonth || "export"}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  function handleExportMonthlyCsv() {
+    downloadCsvFile(
+      `sales_${selectedMonth || "export"}.csv`,
+      buildSalesCsv(monthlySales, customerMap, false)
+    );
   }
 
   async function handleImportFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -297,13 +246,13 @@ export function SalesManager() {
     if (!file) return;
 
     const text = await file.text();
-    const result = parseSalesCsv(text, customers, todayString());
-    if (result.validSales.length > 0) {
-      const updated = [...result.validSales, ...sales];
-      saveSalesToStore(updated);
+    const result = parseSalesCsv(text, customers, today || getTodayString());
+    if (result.items.length > 0) {
+      const updated = [...result.items, ...sales];
+      setSalesData(updated);
     }
     setImportFeedback({
-      importedCount: result.validSales.length,
+      importedCount: result.items.length,
       errors: result.errors,
     });
   }
@@ -332,11 +281,11 @@ export function SalesManager() {
           />
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={handleExportMonthlyCsv}
             disabled={!loaded}
             className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
           >
-            CSV書き出し
+            表示月CSV書き出し
           </button>
           <button
             type="button"
@@ -344,7 +293,7 @@ export function SalesManager() {
             disabled={!loaded}
             className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
           >
-            CSV読み込み
+            CSV追記読み込み
           </button>
           <button
             type="button"
@@ -355,6 +304,20 @@ export function SalesManager() {
           </button>
         </div>
       </div>
+
+      <CsvToolbar
+        disabled={!loaded}
+        exportLabel="全売上CSV書き出し"
+        replaceLabel="全売上CSV差し替え"
+        onExport={() => downloadCsvFile("sales.csv", buildSalesCsv(sales, customerMap, true))}
+        onReplaceText={(text) => {
+          const res = parseSalesCsv(text, customers, today || getTodayString());
+          if (res.items.length > 0 || res.errors.length === 0) {
+            setSalesData(res.items);
+          }
+          return { count: res.items.length, errors: res.errors };
+        }}
+      />
 
       {/* CSV import feedback & errors */}
       {importFeedback && (

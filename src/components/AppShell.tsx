@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { initializeSampleData } from "@/lib/storage";
+import { loadCsvStoreOnce } from "@/lib/csvStore";
 
 const NAV_ITEMS = [
   { href: "/", label: "ダッシュボード" },
@@ -18,7 +18,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => {
-    initializeSampleData();
+    void loadCsvStoreOnce();
   }, []);
 
   return (
